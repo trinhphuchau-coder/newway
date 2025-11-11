@@ -53,6 +53,14 @@ class AppTheme {
             labelStyle: TextStyle(color: Colors.black87),
             hintStyle: TextStyle(color: Colors.black45),
             //có thể thêm focusedBorder/enabledBorder nếu cần
+            enabledBorder: OutlineInputBorder(
+                borderSide: BorderSide(color: Colors.black26, width: 1.2),
+                borderRadius: BorderRadius.all(Radius.circular(8)),
+            ),
+            focusedBorder: OutlineInputBorder(
+                borderSide: BorderSide(color: AppColors.secondary, width: 2),
+                borderRadius: BorderRadius.all(Radius.circular(8)),
+            )
         ),
         textSelectionTheme: const TextSelectionThemeData(
             cursorColor: Colors.black,
