@@ -14,8 +14,8 @@ class AppRoutes {
         mediaList: (_) => const MediaListPage(),
         player: (ctx) {
             final args = ModalRoute.of(ctx)?.settings.arguments;
-            final videoPaths = (args is List<String>) ? args : <String>[];
-            return PlaylistPlayerPage(videoPaths: videoPaths);
+            final filePaths = (args is List<String>) ? args : <String>[];
+            return PlaylistPlayerPage(filePaths: filePaths);
         },
     };
 }

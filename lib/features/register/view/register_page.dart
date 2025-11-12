@@ -108,23 +108,36 @@ class _RegisterPageState extends State<RegisterPage> {
 
                 if (!mounted) return;
 
-                //lọc ra file video
-                final videoPaths = downloadedPaths.where((p) {
-                    final lower = p.toLowerCase();
-                    return lower.endsWith('.mp4') || lower.endsWith('.mov') || lower.endsWith('.m4v');
-                }).toList();
+                // //lọc ra file video
+                // final videoPaths = downloadedPaths.where((p) {
+                //     final lower = p.toLowerCase();
+                //     return lower.endsWith('.mp4') || lower.endsWith('.mov') || lower.endsWith('.m4v');
+                // }).toList();
 
-                if (videoPaths.isEmpty) {
+                // if (videoPaths.isEmpty) {
+                //     ScaffoldMessenger.of(context).showSnackBar(
+                //         const SnackBar(content: Text('Không có video để phát!')),
+                //     );
+                // } else {
+                //     //điều hướng sang trang player và truyền danh sách video
+                //     Navigator.of(context).pushNamed(
+                //         AppRoutes.player,
+                //         arguments: videoPaths,
+                //     );
+                // }
+                
+                //điều hướng sang trang player và truyền danh sách tất cả file
+                if (downloadedPaths.isEmpty) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Không có video để phát!')),
+                        const SnackBar(content: Text('Không có file để phát!')),
                     );
                 } else {
-                    //điều hướng sang trang player và truyền danh sách video
+                    //điều hướng sang trang player và truyền danh sách tất cả file
                     Navigator.of(context).pushNamed(
                         AppRoutes.player,
-                        arguments: videoPaths,
+                        arguments: downloadedPaths,
                     );
-                }
+                }                
 
             } else {
                 if (mounted) {

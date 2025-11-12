@@ -48,41 +48,41 @@ class RegisterService {
         );
     }
     //mock api, Lưu vào shared_preferences
-        Future<RegisterResponseModel> registerMock({
-            required String code,
-            required Map<String, dynamic> deviceMeta,
-        }) async {
-            await Future.delayed(const Duration(milliseconds: 500));
-            final model = RegisterResponseModel(id: '1', code: code, zoneId: '1');
-            await _cacheRegister(model);
-            return model;
-        }
+    Future<RegisterResponseModel> registerMock({
+        required String code,
+        required Map<String, dynamic> deviceMeta,
+    }) async {
+        await Future.delayed(const Duration(milliseconds: 500));
+        final model = RegisterResponseModel(id: '1', code: code, zoneId: '1');
+        await _cacheRegister(model);
+        return model;
+    }
 
-        Future<void> _cacheRegister(RegisterResponseModel m) async {
-            final prefs = await SharedPreferences.getInstance();
-            await prefs.setString(_kIdKey, m.id);
-            await prefs.setString(_kCodeKey, m.code);
-            await prefs.setString(_kZoneIdKey, m.zoneId);
-        }
+    Future<void> _cacheRegister(RegisterResponseModel m) async {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_kIdKey, m.id);
+        await prefs.setString(_kCodeKey, m.code);
+        await prefs.setString(_kZoneIdKey, m.zoneId);
+    }
 
-        Future<RegisterResponseModel?> getCachedRegister() async {
-            final prefs = await SharedPreferences.getInstance();
-            final id = prefs.getString(_kIdKey);
-            final code = prefs.getString(_kCodeKey);
-            final zoneId = prefs.getString(_kZoneIdKey);
-            if (id == null || code == null || zoneId == null) return null;
-            return RegisterResponseModel(id: id, code: code, zoneId: zoneId);
-        }
+    Future<RegisterResponseModel?> getCachedRegister() async {
+        final prefs = await SharedPreferences.getInstance();
+        final id = prefs.getString(_kIdKey);
+        final code = prefs.getString(_kCodeKey);
+        final zoneId = prefs.getString(_kZoneIdKey);
+        if (id == null || code == null || zoneId == null) return null;
+        return RegisterResponseModel(id: id, code: code, zoneId: zoneId);
+    }
 
-        Future<String?> getCachedZoneId() async {
-            final prefs = await SharedPreferences.getInstance();
-            return prefs.getString(_kZoneIdKey);
-        }
+    Future<String?> getCachedZoneId() async {
+        final prefs = await SharedPreferences.getInstance();
+        return prefs.getString(_kZoneIdKey);
+    }
 
-        Future<void> clearCachedRegister() async {
-            final prefs = await SharedPreferences.getInstance();
-            await prefs.remove(_kIdKey);
-            await prefs.remove(_kCodeKey);
-            await prefs.remove(_kZoneIdKey);
-        }
+    Future<void> clearCachedRegister() async {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_kIdKey);
+        await prefs.remove(_kCodeKey);
+        await prefs.remove(_kZoneIdKey);
+    }
 }
