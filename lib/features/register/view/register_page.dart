@@ -25,6 +25,7 @@ class _RegisterPageState extends State<RegisterPage> {
     void initState() {
         super.initState();
         _loadAppVersion();
+        _restoreCachedRegistration();
     }
 
     Future<void> _loadAppVersion() async {
@@ -32,6 +33,19 @@ class _RegisterPageState extends State<RegisterPage> {
         setState(() {
             _appVersion = packageInfo.version;
         });
+    }
+
+    Future<void> _restoreCachedRegistration() async {
+        final cached = await RegisterService(endpoint: '${ApiConstant.baseUrl}${ApiConstant.register}').getCachedRegister();
+        if (cached == null) return;
+
+        //điền sẵn text field (nếu muốn hiển thị cho người dùng)
+        _textController.text = cached.code;
+
+        //gọi lại api register để xin token/zone mới -> tự động trigger _handleSubmit() nhưng nhớ set flag tránh lặp vô hạn
+        if (!_isLoading) {
+            _handleSubmit();
+        }
     }
 
     void _handleSubmit() async {
