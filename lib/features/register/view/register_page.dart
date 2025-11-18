@@ -233,17 +233,17 @@ class _RegisterPageState extends State<RegisterPage> {
                     ),
                 ),
             ),
-            bottomNavigationBar: Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Text(
-                    'Phiên bản $_appVersion',
-                    style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.grey[600],
-                    ),
-                ),
+            // bottomNavigationBar: Padding(
+            //     padding: const EdgeInsets.only(bottom: 16),
+            //     child: Text(
+            //         'Phiên bản $_appVersion',
+            //         style: TextStyle(
+            //             fontSize: 12,
+            //             color: Colors.grey[600],
+            //         ),
+            //     ),
                     
-            ),
+            // ),
         );
     }
 }
