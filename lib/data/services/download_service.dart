@@ -2,114 +2,198 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as path;
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/config/api_constant.dart';
+import '../models/media_with_duration.dart';
+import '../models/schedule_item_model.dart';
 
 class DownLoadService {
-    final Dio _dio = Dio();
+  final Dio _dio = Dio();
+  final String baseUrl;
 
-    //callback: (received, total, percentage)
-    Future<String> downloadFile({
-        required String url,
-        required String fileName,
-        Function(int received, int total, double percentage)? onProgress,
-    }) async {
+  DownLoadService({String? baseUrl}) : baseUrl = baseUrl ?? ApiConstant.baseUrl;
+
+  static const _kTokenKey = 'reg_token';
+
+  Future<String?> _getToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kTokenKey);
+  }
+
+  String _replaceLocalhost(String url) {
+    try {
+      final baseUri = Uri.parse(baseUrl);
+      final serverHost = baseUri.host;
+      final serverPort = baseUri.hasPort ? baseUri.port : 80;
+      final uri = Uri.parse(url);
+
+      if (uri.host == 'localhost' || uri.host == '127.0.0.1') {
+        return uri.replace(host: serverHost, port: serverPort).toString();
+      }
+      return url;
+    } catch (e) {
+      print('⚠️ [Download] Lỗi khi fix localhost URL: $e');
+      return url;
+    }
+  }
+
+  Future<String> downloadFile({
+    required String url,
+    required String fileName,
+    Function(int received, int total, double percentage)? onProgress,
+  }) async {
+    try {
+      final directory = await getApplicationCacheDirectory();
+      final filePath = path.join(directory.path, fileName);
+      final file = File(filePath);
+
+      if (await file.exists()) {
+        await file.delete();
+      }
+
+      await _dio.download(
+        url,
+        filePath,
+        onReceiveProgress: (received, total) {
+          if (total != -1 && onProgress != null) {
+            final percentage = (received / total) * 100;
+            onProgress(received, total, percentage);
+          }
+        },
+      );
+
+      return filePath;
+    } catch (e) {
+      throw Exception('Lỗi khi download file: $e');
+    }
+  }
+
+  Future<List<MediaWithDuration>> downloadFilesFromZone({
+    String? zoneId,
+    Function(int current, int total, double percentage)? onProgress,
+  }) async {
+    try {
+      final token = await _getToken();
+
+      if (token == null || token.isEmpty) {
+        throw Exception('Token không tồn tại. Vui lòng đăng ký lại!');
+      }
+
+      final apiUrl = '$baseUrl${ApiConstant.getSchedule}';
+      final response = await _dio.get(
+        apiUrl,
+        options: Options(
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Content-Type': 'application/json',
+          },
+        ),
+      );
+
+      print('Get Schedule API Response Status: ${response.statusCode}');
+      print('Get Schedule API Response Body: ${response.data}');
+
+      if (response.statusCode! < 200 || response.statusCode! >= 300) {
+        throw Exception('Lỗi khi gọi API: ${response.statusCode}');
+      }
+
+      final responseData = response.data;
+      if (responseData is! Map ||
+          responseData['success'] != true ||
+          responseData['data'] is! Map) {
+        throw Exception('API trả về dữ liệu không hợp lệ');
+      }
+
+      final data = responseData['data'] as Map<String, dynamic>;
+
+      // Parse scheduleOnDay
+      final scheduleItems = (data['scheduleOnDay'] as List? ?? [])
+          .map((item) => ScheduleItemModel.fromJson(item as Map<String, dynamic>))
+          .toList();
+
+      // Parse media caches
+      final mediaUrls = (data['mediaCahes'] as List? ?? [])
+          .whereType<String>()
+          .map(_replaceLocalhost)
+          .toList();
+
+      // Step 1: download and cache all media files
+      final cacheMap = <String, String>{}; // remote -> local path (or remote if download fails)
+      for (int i = 0; i < mediaUrls.length; i++) {
+        final remoteUrl = mediaUrls[i];
+        final fixedUrl = _replaceLocalhost(remoteUrl);
+
+        String localPath;
         try {
-            //Lấy thư mục cache
-            final directory = await getApplicationCacheDirectory();
-            final filePath = path.join(directory.path, fileName);
-
-            //tạo file nếu chưa tồn tại
-            final file = File(filePath);
-            if (await file.exists()) {
-                await file.delete(); //xóa file cũ nếu có
-            }
-
-            //Download với progress
-            await _dio.download(
-                url,
-                filePath,
-                onReceiveProgress: (received, total) {
-                    if (total != -1 && onProgress != null) {
-                        final percentage = (received / total) * 100;
-                        onProgress(received, total, percentage);
-                    }
-                },
-            );
-
-            return filePath;
+          localPath = await downloadFile(
+            url: fixedUrl,
+            fileName: _buildFileName(fixedUrl, i),
+            onProgress: (received, total, filePercentage) {
+              if (onProgress != null) {
+                final fileProgress = total <= 0 ? 0 : received / total;
+                final overall = ((i + fileProgress) / mediaUrls.length) * 100;
+                onProgress(i + 1, mediaUrls.length, overall);
+              }
+            },
+          );
         } catch (e) {
-            throw Exception('Lỗi khi download file: $e');
-        }
-    }
-
-    //download nhiều file từ zoneId
-    Future<List<String>> downloadFilesFromZone({
-        required String zoneId,
-        Function(int current, int total, double percentage)? onProgress,
-    }) async {
-        //TODO: gọi api để lấy danh sách file cần download dựa trên zoneId
-        //giả sử api trả về: GET /api/zones/{zoneId}/files
-        //response: [{url: "...", fileName: "..."}, ...]
-
-        //ví dụ mock data - có thể thêm URL để test
-        final filesToDownload = [
-            {'url': 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQf6hi8NtHmiE5QnTYez_yCKvV0I7sSUyi2eA&s', 'fileName': 'file1.png'},
-            {'url': 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4', 'fileName': 'file2.mp4'},
-            {'url': 'https://e1.pngegg.com/pngimages/724/564/png-clipart-doraemon-doraemon.png', 'fileName': 'file3.png'},
-            // Thêm URL để test WebView (không cần fileName cho URL)
-            {'url': 'https://urekamedia.com', 'fileName': null},  // URL sẽ không được download
-        ];
-
-        final downloadedPaths = <String>[];
-        final totalFiles = filesToDownload.length;
-        int downloadedCount = 0;  // Đếm số file đã xử lý (download hoặc URL)
-
-        for (int i = 0; i < filesToDownload.length; i++) {
-            final file = filesToDownload[i];
-            final url = file['url']!;
-            final fileName = file['fileName'];
-
-            // Kiểm tra nếu là URL (bắt đầu bằng http:// hoặc https://) và không có fileName
-            // Hoặc có thể kiểm tra nếu fileName null hoặc rỗng
-            final isUrl = url.toLowerCase().startsWith('http://') || 
-                         url.toLowerCase().startsWith('https://');
-
-            if (isUrl && (fileName == null || fileName.isEmpty)) {
-                // Đây là URL website, không download, thêm trực tiếp vào danh sách
-                downloadedPaths.add(url);
-                downloadedCount++;
-
-                // Cập nhật progress (giả sử URL load nhanh, tính như đã xong 100%)
-                if (onProgress != null) {
-                    final overallPercentage = ((downloadedCount) / totalFiles) * 100;
-                    onProgress(downloadedCount, totalFiles, overallPercentage);
-                }
-            } else {
-                // Đây là file cần download
-                try {
-                    final filePath = await downloadFile(
-                        url: url,
-                        fileName: fileName ?? 'file_$i',
-                        onProgress: (received, total, filePercentage) {
-                            //tính tổng progress của tất cả file
-                            // Progress = (số file đã xong + progress của file hiện tại) / tổng số file
-                            final fileProgress = filePercentage / 100;
-                            final overallPercentage = ((downloadedCount + fileProgress) / totalFiles) * 100;
-                            if (onProgress != null) {
-                                onProgress(downloadedCount + 1, totalFiles, overallPercentage);
-                            }
-                        },
-                    );
-                    downloadedPaths.add(filePath);
-                    downloadedCount++;
-                } catch (e) {
-                    // Nếu download lỗi, có thể bỏ qua hoặc log lỗi
-                    print('Lỗi khi download file: $e');
-                    // Có thể bỏ qua file lỗi hoặc thêm URL gốc vào danh sách
-                    // downloadedPaths.add(url); // Uncomment nếu muốn thêm URL gốc khi download lỗi
-                }
-            }
+          print('Lỗi khi download file $fixedUrl: $e');
+          localPath = fixedUrl; // fallback: play directly from remote URL
         }
 
-        return downloadedPaths;
+        cacheMap[fixedUrl] = localPath;
+      }
+
+      // Step 2: build playlist following schedule order
+      final playlist = <MediaWithDuration>[];
+
+      for (final item in scheduleItems) {
+        final duration = item.duration != null
+            ? Duration(milliseconds: (item.duration! * 1000).round())
+            : null;
+
+        if (item.url.trim().isNotEmpty) {
+          final webUrl = _replaceLocalhost(item.url);
+          playlist.add(
+            MediaWithDuration(
+              filePath: webUrl,
+              originalUrl: webUrl,
+              webUrl: webUrl,
+              duration: duration,
+            ),
+          );
+          continue;
+        }
+
+        if (item.path != null && item.path!.trim().isNotEmpty) {
+          final fixedPath = _replaceLocalhost(item.path!);
+          final localPath = cacheMap[fixedPath] ?? fixedPath;
+
+          playlist.add(
+            MediaWithDuration(
+              filePath: localPath,
+              originalUrl: fixedPath,
+              duration: duration,
+            ),
+          );
+        }
+      }
+
+      return playlist;
+    } catch (e) {
+      print('Lỗi khi gọi API get-schedule: $e');
+      throw Exception('Lỗi khi lấy danh sách media: $e');
     }
+  }
+
+  String _buildFileName(String url, int index) {
+    try {
+      final uri = Uri.parse(url);
+      if (uri.pathSegments.isNotEmpty) {
+        final last = uri.pathSegments.last;
+        if (last.contains('.')) return last;
+      }
+    } catch (_) {}
+    return 'file_$index';
+  }
 }

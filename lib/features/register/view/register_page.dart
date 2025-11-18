@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:testapp/core/config/api_constant.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../routes/app_routes.dart';
 import '../../../core/utils/device_info.dart';
@@ -54,18 +55,22 @@ class _RegisterPageState extends State<RegisterPage> {
         void Function(void Function())? dialogSetState;
 
         try {
+            // print('🔵 [Register] Bắt đầu đăng ký...');
             //lấy thông tin thiết bị
             final meta = await DeviceInfoHelper.fetchDeviceMeta();
 
             //gọi api để check code (hiện tại đang trả mock từ registerservice)
-            final service = RegisterService();
-            final registerResponse = await service.registerMock(
+            final service = RegisterService(endpoint: '${ApiConstant.baseUrl}${ApiConstant.register}');
+            final registerResponse = await service.register(
                 code: inputValue,
                 deviceMeta: meta.toJson(),
             );
 
+            // print('✅ [Register] Đăng ký thành công! Token: ${registerResponse.token != null ? "CÓ" : "KHÔNG CÓ"}');
+
             //nếu code hợp lệ, bắt đầu download files
-            if (registerResponse.zoneId.isNotEmpty) {
+            if (registerResponse.token != null && registerResponse.token!.isNotEmpty) {
+                // print('🔵 [Register] Mở dialog loading...');
                 //mở dialog 1 lần, giữ tham chiếu setState nội bộ để cập nhật progress
                 if (mounted) {
                     //không await để không chặn luồng tải, dialog sẽ đóng bằng Navigator
@@ -88,8 +93,9 @@ class _RegisterPageState extends State<RegisterPage> {
                 }
 
                 //tải các file theo zoneId và cập nhật progress trực tiếp vào dialog
+                // print('🔵 [Register] Bắt đầu download files...');
                 final downloadService = DownLoadService();
-                final downloadedPaths = await downloadService.downloadFilesFromZone(
+                final mediaList = await downloadService.downloadFilesFromZone(
                     zoneId: registerResponse.zoneId,
                     onProgress: (current, total, percentage) {
                         //cập nhật state của dialog, không pop/show lại
@@ -101,33 +107,17 @@ class _RegisterPageState extends State<RegisterPage> {
                     },
                 );
 
+                // print('✅ [Register] Download xong! Số lượng: ${downloadedPaths.length}');
+
                 //đóng dialog sau khi tải xong
                 if (mounted && Navigator.of(context).canPop()) {
                     Navigator.of(context).pop();
                 }
 
                 if (!mounted) return;
-
-                // //lọc ra file video
-                // final videoPaths = downloadedPaths.where((p) {
-                //     final lower = p.toLowerCase();
-                //     return lower.endsWith('.mp4') || lower.endsWith('.mov') || lower.endsWith('.m4v');
-                // }).toList();
-
-                // if (videoPaths.isEmpty) {
-                //     ScaffoldMessenger.of(context).showSnackBar(
-                //         const SnackBar(content: Text('Không có video để phát!')),
-                //     );
-                // } else {
-                //     //điều hướng sang trang player và truyền danh sách video
-                //     Navigator.of(context).pushNamed(
-                //         AppRoutes.player,
-                //         arguments: videoPaths,
-                //     );
-                // }
                 
                 //điều hướng sang trang player và truyền danh sách tất cả file
-                if (downloadedPaths.isEmpty) {
+                if (mediaList.isEmpty) {
                     ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text('Không có file để phát!')),
                     );
@@ -135,25 +125,28 @@ class _RegisterPageState extends State<RegisterPage> {
                     //điều hướng sang trang player và truyền danh sách tất cả file
                     Navigator.of(context).pushNamed(
                         AppRoutes.player,
-                        arguments: downloadedPaths,
+                        arguments: mediaList,
                     );
                 }                
 
             } else {
                 if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Code không hợp lệ!')),
+                        const SnackBar(content: Text('Code không hợp lệ hoặc chưa được gán zone!')),
                     );
                 }
             }
         } catch (e) {
+            // print('❌ [Register] Lỗi: $e');
+            // print('❌ [Register] Stack trace: $stackTrace');
             if (mounted) {
                 if (Navigator.canPop(context)) {
                     Navigator.of(context).pop(); //đóng dialog nếu có
                 }
                 
+                String message = e.toString().replaceFirst('Exception: ', '');
                 ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Lỗi: $e')),
+                  SnackBar(content: Text('Lỗi: $message')),
                 );
             }
         } finally {
