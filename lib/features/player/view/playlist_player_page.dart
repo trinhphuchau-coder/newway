@@ -33,17 +33,143 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
     bool _isAudioLoading = true;
     bool _isSwitching = false;
 
+    //preload controllers cho media tiếp theo
+    VideoPlayerController? _preloadedVideoController;
+    AudioPlayer? _preloadedAudioPlayer;
+    FileMediaType? _preloadedFileType;
+    int _preloadedIndex = -1;
+    ImageProvider? _preloadedImage;
+
     @override
     void initState() {
         super.initState();
         if (widget.mediaList.isNotEmpty) {
             _loadCurrentFile();
+            //preload media tiếp theo ngay sau khi load xong media hiện tại
+            _preloadNextMedia();
         }
+    }
+
+    //preload media tiếp theo trong background
+    Future<void> _preloadNextMedia() async {
+        if (widget.mediaList.isEmpty) return;
+
+        final nextIndex = (_currentIndex + 1) % widget.mediaList.length;
+        if (nextIndex == _preloadedIndex) return;
+
+        final nextMedia = widget.mediaList[nextIndex];
+        final nextFileType = FileTypeHelper.getFileType(
+            nextMedia.filePath,
+            webUrl: nextMedia.webUrl,
+        );
+
+        //nếu là url -> bỏ qua
+        if (nextFileType == FileMediaType.url ||
+            nextFileType == FileMediaType.unknown) {
+                _preloadedIndex = -1;
+                _preloadedFileType = null;
+                return;
+            }
+
+        //cleanup preload cũ nếu có
+        await _cleanupPreload();
+
+        _preloadedIndex = nextIndex;
+        _preloadedFileType = nextFileType;
+
+        try {
+            switch (nextFileType) {
+                case FileMediaType.video:
+                    final file = File(nextMedia.filePath);
+                    if (file.existsSync()) {
+                        _preloadedVideoController = VideoPlayerController.file(file);
+                        await _preloadedVideoController!.initialize();
+                        //seek đến offset nếu có
+                        if (nextMedia.startOffset != null && nextMedia.startOffset!.inSeconds > 0) {
+                            final maxPosition = _preloadedVideoController!.value.duration;
+                            final seekPosition = nextMedia.startOffset! < maxPosition
+                                ? nextMedia.startOffset!
+                                : maxPosition;
+                            await _preloadedVideoController!.seekTo(seekPosition);
+                        }
+                        print('✅ [Preload] Video đã sẵn sàng: index=$nextIndex');
+                    }
+                    break;
+                case FileMediaType.audio:
+                    final file = File(nextMedia.filePath);
+                    if (file.existsSync()) {
+                        _preloadedAudioPlayer = AudioPlayer();
+                        await _preloadedAudioPlayer!.setFilePath(file.path);
+                        //seek đến offset nếu có
+                        if (nextMedia.startOffset != null && nextMedia.startOffset!.inSeconds > 0) {
+                            await _preloadedAudioPlayer!.seek(nextMedia.startOffset!);
+                        }
+                        print('✅ [Preload] Audio đã sẵn sàng: index=$nextIndex');
+                    }
+                    break;
+                case FileMediaType.image:
+                    final file = File(nextMedia.filePath);
+                    if (file.existsSync()) {
+                        _preloadedImage = FileImage(file);
+                        //preload image vào memory
+                        final imageProvider = _preloadedImage as FileImage;
+                        await imageProvider.resolve(ImageConfiguration.empty);
+                        print('✅ [Preload] Image đã sẵn sàng: index=$nextIndex');
+                    }
+                    break;
+                case FileMediaType.url:
+                    //webview Không thể preload, sẽ load khi cần
+                    break;
+                default:
+                    break;
+            } 
+        } catch (e) {
+            print('⚠️ [Preload] Lỗi khi preload media $nextIndex: $e');
+            _preloadedIndex = -1;
+        }
+    }
+
+    Future<void> _cleanupPreload() async {
+        await _preloadedVideoController?.dispose();
+        _preloadedVideoController = null;
+        
+        await _preloadedAudioPlayer?.dispose();
+        _preloadedAudioPlayer = null;
+
+        _preloadedImage = null;
+        _preloadedFileType = null;
     }
 
     Future<void> _loadCurrentFile() async {
         if (_isSwitching) return; //tránh gọi đồng thời
         _isSwitching = true;
+
+        // kiểm tra preload có thật sự sẵn sàng không
+        final hasPreloadedController =
+            (_preloadedFileType == FileMediaType.video && _preloadedVideoController != null) ||
+            (_preloadedFileType == FileMediaType.audio && _preloadedAudioPlayer != null) ||
+            (_preloadedFileType == FileMediaType.image && _preloadedImage != null);
+
+        if (_preloadedIndex == _currentIndex && hasPreloadedController) {
+            final media = widget.mediaList[_currentIndex];
+            _currentFileType = FileTypeHelper.getFileType(
+                media.filePath,
+                webUrl: media.webUrl,
+            );
+            if (mounted) setState(() {});
+    
+            await _cleanup();
+            _swapPreloadToCurrent();
+            _isSwitching = false;
+    
+            _preloadNextMedia();
+            return;
+        } else if (_preloadedIndex == _currentIndex && !hasPreloadedController) {
+            // đã đánh dấu preload nhưng controller không tồn tại => reset cờ để chạy luồng thường
+            _preloadedIndex = -1;
+            _preloadedFileType = null;
+        }
+
         //dọn dẹp controller cũ
         await _cleanup();
 
@@ -93,12 +219,103 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
                 break;
         }
         _isSwitching = false;
+        //preload media tiếp theo sau khi load xong
+        _preloadNextMedia();
+    }
+    
+    //swap preloaded controller thành curent controller
+    void _swapPreloadToCurrent() {
+        if (_preloadedIndex != _currentIndex) return;
+
+        switch (_preloadedFileType) {
+            case FileMediaType.video:
+                if (_preloadedVideoController != null) {
+                    _videoController = _preloadedVideoController;
+                    _preloadedVideoController = null;
+                    _videoController!.addListener(_onVideoTick);
+                    _videoController!.play();
+                    if (mounted) setState(() {});
+                }
+                break;
+            case FileMediaType.audio:
+                if (_preloadedAudioPlayer != null) {
+                    _audioPlayer = _preloadedAudioPlayer;
+                    _preloadedAudioPlayer = null;
+
+                    final media = widget.mediaList[_currentIndex];
+                    if (media.duration != null && media.duration != Duration.zero) {
+                        if (media.startOffset != null && media.startOffset!.inSeconds > 0) {
+                            final remainingDuration = media.duration! - media.startOffset!;
+                            _audioRemaining = remainingDuration.inSeconds > 0
+                                ? remainingDuration
+                                : Duration.zero;
+                        } else {
+                            _audioRemaining = media.duration!;
+                        }
+
+                        _isAudioLoading = false;
+                        if (mounted) setState(() {});
+
+                        _audioPlayer!.play();
+
+                        //bắt đầu timer
+                        _audioTimer?.cancel();
+                        _audioTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+                            if (mounted) {
+                                setState(() {
+                                    if (_audioRemaining.inSeconds > 0) {
+                                        _audioRemaining = Duration(seconds: _audioRemaining.inSeconds - 1);
+                                    } else {
+                                        timer.cancel();
+                                        _playNext();
+                                    }
+                                });
+                            }
+                        });
+
+                        _audioPlayer!.playerStateStream.listen((state) {
+                            if (state.processingState == ProcessingState.completed) {
+                                _playNext();
+                            }
+                        });
+                    }
+                }
+                break;
+            case FileMediaType.image:
+                if (_preloadedImage != null) {
+                    //image đã được preload, chỉ cần set state
+                    if (mounted) setState(() {});
+
+                    final media = widget.mediaList[_currentIndex];
+                    _imageTimer?.cancel();
+                    _imageTimer = Timer(Duration(seconds: media.duration!.inSeconds), () {
+                        _playNext();
+                    });
+                }
+                break;
+            default:
+                break;
+        }
+        _preloadedIndex = -1;
+        _preloadedFileType = null;
     }
 
     Future<void> _playVideo(File file) async {
         try {
             _videoController = VideoPlayerController.file(file);
             await _videoController!.initialize();
+            
+            //seek đến vị trí offset nếu có
+            final media = widget.mediaList[_currentIndex];
+            if (media.startOffset != null && media.startOffset!.inSeconds > 0) {
+                final maxPosition = _videoController!.value.duration;
+                final seekPosition = media.startOffset! < maxPosition
+                    ? media.startOffset!
+                    : maxPosition;
+                await _videoController!.seekTo(seekPosition);
+                print('🎬 [Video] Seek đến vị trí: ${seekPosition.inSeconds}s');
+            }
+            
             _videoController!.addListener(_onVideoTick);
             await _videoController!.play();
             if (mounted) setState(() {});
@@ -108,9 +325,8 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
     }
 
     Future<void> _playImage(int duration) async {
-        //hiển thị ảnh trong 5 giây
         if (mounted) setState(() {});
-
+        
         _imageTimer?.cancel();
         _imageTimer = Timer(Duration(seconds: duration), () {
             _playNext();
@@ -126,15 +342,35 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
             
             // Nếu có duration từ API, dùng luôn
             if (apiDuration != null && apiDuration != Duration.zero) {
-                _audioRemaining = apiDuration;
+                //seek đến vị trí offset nếu có
+                final media = widget.mediaList[_currentIndex];
+                if (media.startOffset != null && media.startOffset!.inSeconds > 0) {
+                    //tính lại duration còn lại sau khi seek
+                    final remainingDuration = apiDuration - media.startOffset!;
+                    if (remainingDuration.inSeconds > 0) {
+                        _audioRemaining = remainingDuration;
+                    } else {
+                        //nếu đã hết thời gian, chuyển sang media tiếp theo
+                        await _playNext();
+                        _isSwitching = false;
+                        return;
+                    }
+                } else {
+                    _audioRemaining = apiDuration;
+                }
+                // _audioRemaining = apiDuration;
                 _isAudioLoading = false;
                 
                 if (mounted) setState(() {});
 
                 print('[playlist]: audio duration từ API: $_audioRemaining');
 
-                //set file path và phát (không cần đợi duration)
+                //set file path và seek đến vị trí offset
                 await _audioPlayer!.setFilePath(file.path);
+                if (media.startOffset != null && media.startOffset!.inSeconds > 0) {
+                    await _audioPlayer!.seek(media.startOffset!);
+                }
+
                 _audioPlayer!.play();
             } else {
                 _isAudioLoading = false;
@@ -250,8 +486,15 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
     Future<void> _playNext() async {
         print('[player] next from index=$_currentIndex type=$_currentFileType');
         if (widget.mediaList.isEmpty) return;
+
+        //preload media tiếp theo trước khi cleanup
+        final nextIndex = (_currentIndex + 1) % widget.mediaList.length;
+        if (nextIndex != _preloadedIndex) {
+            _preloadNextMedia();
+        } 
+
         await _cleanup(); //đảm bảo cleanup xong trước
-        _currentIndex = (_currentIndex + 1) % widget.mediaList.length;
+        _currentIndex = nextIndex;
         await _loadCurrentFile();
     }
 
@@ -295,6 +538,7 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
     @override
     void dispose() {
         _cleanup();
+        _cleanupPreload();
         super.dispose();
     }
 
@@ -353,10 +597,22 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
                 child: CircularProgressIndicator(color: Colors.white),
             );
         }
+
+        final media = widget.mediaList[_currentIndex];
+
+        //sử dụng preloaded image nếu có
+        if (_preloadedImage != null && _preloadedIndex == _currentIndex) {
+            return Center(
+                child: Image(
+                    image: _preloadedImage!,
+                    fit: BoxFit.contain,
+                ),
+            );
+        }
         
         return Center(
             child: Image.file(
-                File(widget.mediaList[_currentIndex].filePath),
+                File(media.filePath),
                 fit: BoxFit.contain,
             ),
         );
