@@ -90,8 +90,8 @@ class DownLoadService {
         ),
       );
 
-      print('Get Schedule API Response Status: ${response.statusCode}');
-      print('Get Schedule API Response Body: ${response.data}');
+      // print('Get Schedule API Response Status: ${response.statusCode}');
+      // print('Get Schedule API Response Body: ${response.data}');
 
       if (response.statusCode! < 200 || response.statusCode! >= 300) {
         throw Exception('Lỗi khi gọi API: ${response.statusCode}');
@@ -150,22 +150,17 @@ class DownLoadService {
       final currentTimeInSeconds = now.hour * 3600 + now.minute * 60 + now.second;
 
       ScheduleItemModel? currentPlayingItem;
-      Duration? startOffset;
+      int currentIndex = -1;
 
-      for (final item in scheduleItems) {
+      //tìm phần tử đang phát
+      for (int i = 0; i < scheduleItems.length; i++) {
+        final item = scheduleItems[i];
         if (item.startAtNumber <= currentTimeInSeconds &&
-          currentTimeInSeconds < item.finishAtNumber) {
-            currentPlayingItem = item;
-            //tính offset: theo thời gian đã trôi qua từ khi bắt đầu media
-            final elapsedSeconds = currentTimeInSeconds - item.startAtNumber;
-            startOffset = Duration(seconds: elapsedSeconds);
-            // print('🎯 [Schedule] Tìm thấy media đang phát: ${item.name}');
-            // print('   Thời gian hiện tại: ${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}');
-            // print('   StartAt: ${item.startAt} (${item.startAtNumber}s)');
-            // print('   FinishAt: ${item.finishAt} (${item.finishAtNumber}s)');
-            // print('   Offset: ${elapsedSeconds}s');
-            break;
-          }
+        currentTimeInSeconds < item.finishAtNumber) {
+          currentPlayingItem = item;
+          currentIndex = i;
+          break;
+        }
       }
 
       //step 3: build playlist following schedule order
@@ -176,15 +171,16 @@ class DownLoadService {
         final duration = currentPlayingItem.duration != null
           ? Duration(milliseconds: (currentPlayingItem.duration! * 1000).round()) : null;
           
+        //case webview
         if (currentPlayingItem.url.trim().isNotEmpty) {
-          final webUrl = _replaceLocalhost(currentPlayingItem.url);
+          // final webUrl = _replaceLocalhost(currentPlayingItem.url);
           playlist.add(
             MediaWithDuration(
-              filePath: webUrl,
-              originalUrl: webUrl,
-              webUrl: webUrl,
+              filePath: currentPlayingItem.url,
+              originalUrl: currentPlayingItem.url,
+              webUrl: currentPlayingItem.url,
               duration: duration,
-              startOffset: startOffset, //thêm offset để đồng bộ
+              startAtNumber: currentPlayingItem.startAtNumber, //lưu startAtNumber thay vì startOffset
             ),
           );
         } else if (currentPlayingItem.path != null && currentPlayingItem.path!.trim().isNotEmpty) {
@@ -196,30 +192,27 @@ class DownLoadService {
               filePath: localPath,
               originalUrl: fixedPath,
               duration: duration,
-              startOffset: startOffset,
+              startAtNumber: currentPlayingItem.startAtNumber,
             ),
           );
         }
       }
 
       //thêm các media còn lại theo thứ tự schedule
-      for (final item in scheduleItems) {
-        //bỏ qua media đã thêm ở trên
-        if (currentPlayingItem != null && item.mediaId == currentPlayingItem.mediaId) {
-          continue;
-        }
+      final itemsToProcess = scheduleItems.skip(currentIndex + 1);
+      for (final item in itemsToProcess) {
 
         final duration = item.duration != null
           ? Duration(milliseconds: (item.duration! * 1000).round())
           : null;
 
         if (item.url.trim().isNotEmpty) {
-          final webUrl = _replaceLocalhost(item.url);
+          // final webUrl = _replaceLocalhost(item.url);
           playlist.add(
             MediaWithDuration(
-              filePath: webUrl,
-              originalUrl: webUrl,
-              webUrl: webUrl,
+              filePath: item.url,
+              originalUrl: item.url,
+              webUrl: item.url,
               duration: duration,
               //không có offset cho các media khác
             ),

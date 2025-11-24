@@ -50,6 +50,24 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
         }
     }
 
+    //thêm helper method để tính offset động
+    Duration? _calculateDynamicOffset(MediaWithDuration media) {
+        if (media.startAtNumber == null) {
+            //fallback về startOffset cũ nếu không có startAtNumber
+            return media.startOffset;
+        }
+
+        final now = DateTime.now();
+        final currentTimeInSeconds = now.hour * 3600 + now.minute * 60 + now.second;
+        final elapsedSeconds = currentTimeInSeconds - media.startAtNumber!;
+
+        if (elapsedSeconds < 0) {
+            return Duration.zero;
+        }
+
+        return Duration(seconds: elapsedSeconds);
+    }
+
     //preload media tiếp theo trong background
     Future<void> _preloadNextMedia() async {
         if (widget.mediaList.isEmpty) return;
@@ -59,7 +77,7 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
 
         final nextMedia = widget.mediaList[nextIndex];
         final nextFileType = FileTypeHelper.getFileType(
-            nextMedia.filePath,
+            nextMedia.filePath!,
             webUrl: nextMedia.webUrl,
         );
 
@@ -80,41 +98,43 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
         try {
             switch (nextFileType) {
                 case FileMediaType.video:
-                    final file = File(nextMedia.filePath);
+                    final file = File(nextMedia.filePath!);
                     if (file.existsSync()) {
                         _preloadedVideoController = VideoPlayerController.file(file);
                         await _preloadedVideoController!.initialize();
-                        //seek đến offset nếu có
-                        if (nextMedia.startOffset != null && nextMedia.startOffset!.inSeconds > 0) {
-                            final maxPosition = _preloadedVideoController!.value.duration;
+                        //tính offset động ngay sau khi initialize
+                        final dynamicOffset = _calculateDynamicOffset(nextMedia);
+                        if (dynamicOffset != null && dynamicOffset.inSeconds > 0) {
+                            final maxPosition = _preloadedVideoController!.value.duration; //đoạn này nên lấy duration từ nextmedia thay vì controller
                             final seekPosition = nextMedia.startOffset! < maxPosition
-                                ? nextMedia.startOffset!
+                                ? dynamicOffset
                                 : maxPosition;
                             await _preloadedVideoController!.seekTo(seekPosition);
                         }
-                        print('✅ [Preload] Video đã sẵn sàng: index=$nextIndex');
+                        // print('✅ [Preload] Video đã sẵn sàng: index=$nextIndex');
                     }
                     break;
                 case FileMediaType.audio:
-                    final file = File(nextMedia.filePath);
+                    final file = File(nextMedia.filePath!);
                     if (file.existsSync()) {
                         _preloadedAudioPlayer = AudioPlayer();
                         await _preloadedAudioPlayer!.setFilePath(file.path);
-                        //seek đến offset nếu có
-                        if (nextMedia.startOffset != null && nextMedia.startOffset!.inSeconds > 0) {
-                            await _preloadedAudioPlayer!.seek(nextMedia.startOffset!);
+                        //tính offset động ngay sau khi setFilePath
+                        final dynamicOffset = _calculateDynamicOffset(nextMedia);
+                        if (dynamicOffset != null && dynamicOffset.inSeconds > 0) {
+                            await _preloadedAudioPlayer!.seek(dynamicOffset);
                         }
-                        print('✅ [Preload] Audio đã sẵn sàng: index=$nextIndex');
+                        // print('✅ [Preload] Audio đã sẵn sàng: index=$nextIndex');
                     }
                     break;
                 case FileMediaType.image:
-                    final file = File(nextMedia.filePath);
+                    final file = File(nextMedia.filePath!);
                     if (file.existsSync()) {
                         _preloadedImage = FileImage(file);
                         //preload image vào memory
                         final imageProvider = _preloadedImage as FileImage;
-                        await imageProvider.resolve(ImageConfiguration.empty);
-                        print('✅ [Preload] Image đã sẵn sàng: index=$nextIndex');
+                        imageProvider.resolve(ImageConfiguration.empty);
+                        // print('✅ [Preload] Image đã sẵn sàng: index=$nextIndex');
                     }
                     break;
                 case FileMediaType.url:
@@ -124,7 +144,7 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
                     break;
             } 
         } catch (e) {
-            print('⚠️ [Preload] Lỗi khi preload media $nextIndex: $e');
+            // print('⚠️ [Preload] Lỗi khi preload media $nextIndex: $e');
             _preloadedIndex = -1;
         }
     }
@@ -153,7 +173,7 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
         if (_preloadedIndex == _currentIndex && hasPreloadedController) {
             final media = widget.mediaList[_currentIndex];
             _currentFileType = FileTypeHelper.getFileType(
-                media.filePath,
+                media.filePath!,
                 webUrl: media.webUrl,
             );
             if (mounted) setState(() {});
@@ -179,7 +199,7 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
 
         final media = widget.mediaList[_currentIndex];
         _currentFileType = FileTypeHelper.getFileType(
-            media.filePath,
+            media.filePath!,
             webUrl: media.webUrl,
             );
 
@@ -187,7 +207,7 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
         _isAudioLoading = (_currentFileType == FileMediaType.audio);
 
         // Khai báo biến file và kiểm tra tồn tại nếu không phải url
-        File? file = (_currentFileType != FileMediaType.url) ? File(media.filePath) : null;
+        File? file = (_currentFileType != FileMediaType.url) ? File(media.filePath!) : null;
         if (file != null && !file.existsSync()) {
             await _playNext();
             _isSwitching = false;
@@ -199,7 +219,7 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
             setState(() {});
         }
 
-        print('[filetype]: $_currentFileType');
+        // print('[filetype]: $_currentFileType');
 
         switch (_currentFileType) {
             case FileMediaType.video:
@@ -212,7 +232,7 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
                 await _playAudio(file!, media.duration);
                 break;
             case FileMediaType.url:
-                await _playWeb(media.webUrl ?? media.filePath, media.duration!.inSeconds);
+                await _playWeb(media.webUrl ?? media.filePath!, media.duration!.inSeconds);
                 break;
             default:
                 await _playNext();
@@ -300,20 +320,23 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
         _preloadedFileType = null;
     }
 
+    
+
     Future<void> _playVideo(File file) async {
         try {
             _videoController = VideoPlayerController.file(file);
             await _videoController!.initialize();
             
-            //seek đến vị trí offset nếu có
+            //tính offset ngay trước khi seek (sau khi initialize)
             final media = widget.mediaList[_currentIndex];
-            if (media.startOffset != null && media.startOffset!.inSeconds > 0) {
+            final dynamicOffset = _calculateDynamicOffset(media);
+
+            if (dynamicOffset != null && dynamicOffset.inSeconds > 0) {
                 final maxPosition = _videoController!.value.duration;
-                final seekPosition = media.startOffset! < maxPosition
-                    ? media.startOffset!
+                final seekPosition = dynamicOffset! < maxPosition
+                    ? dynamicOffset
                     : maxPosition;
                 await _videoController!.seekTo(seekPosition);
-                print('🎬 [Video] Seek đến vị trí: ${seekPosition.inSeconds}s');
             }
             
             _videoController!.addListener(_onVideoTick);
@@ -342,11 +365,14 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
             
             // Nếu có duration từ API, dùng luôn
             if (apiDuration != null && apiDuration != Duration.zero) {
-                //seek đến vị trí offset nếu có
                 final media = widget.mediaList[_currentIndex];
-                if (media.startOffset != null && media.startOffset!.inSeconds > 0) {
+                
+                //tính offset ngay trước khi seek (sau khi initialize)
+                final dynamicOffset = _calculateDynamicOffset(media);
+
+                if (dynamicOffset != null && dynamicOffset.inSeconds > 0) {
                     //tính lại duration còn lại sau khi seek
-                    final remainingDuration = apiDuration - media.startOffset!;
+                    final remainingDuration = apiDuration - dynamicOffset;
                     if (remainingDuration.inSeconds > 0) {
                         _audioRemaining = remainingDuration;
                     } else {
@@ -363,12 +389,10 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
                 
                 if (mounted) setState(() {});
 
-                print('[playlist]: audio duration từ API: $_audioRemaining');
-
                 //set file path và seek đến vị trí offset
                 await _audioPlayer!.setFilePath(file.path);
-                if (media.startOffset != null && media.startOffset!.inSeconds > 0) {
-                    await _audioPlayer!.seek(media.startOffset!);
+                if (dynamicOffset != null && dynamicOffset.inSeconds > 0) {
+                    await _audioPlayer!.seek(dynamicOffset);
                 }
 
                 _audioPlayer!.play();
@@ -423,7 +447,7 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
 
             if (mounted) setState(() {});
         } catch (e) {
-            print('[playlist]: loi la: $e');
+            // print('[playlist]: loi la: $e');
             _isAudioLoading = false;
             if (mounted) setState(() {});
             await _playNext();
@@ -432,14 +456,14 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
 
     Future<void> _playWeb(String url, int duration) async {
         try {
-            print('[web] start load: $url');  // trước khi tạo controller
+            // print('[web] start load: $url');  // trước khi tạo controller
             //tạo webviewcontroller với các thiết lập ẩn thanh url
             _webViewController = WebViewController()
                 ..setJavaScriptMode(JavaScriptMode.unrestricted)
                 ..setNavigationDelegate(
                     NavigationDelegate(
                       onPageStarted: (String url) {
-                        print('[web] onPageStarted: $url');
+                        // print('[web] onPageStarted: $url');
                           if (mounted) {
                               setState(() {
                                   _isWebViewLoading = true;
@@ -447,7 +471,7 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
                           }
                       },
                       onPageFinished: (String url) {
-                        print('[web] onPageFinished: $url');
+                        // print('[web] onPageFinished: $url');
                           if (mounted) {
                               setState(() {
                                   _isWebViewLoading = false;
@@ -460,9 +484,9 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
                           });
                       },
                       onWebResourceError: (WebResourceError error) {
-                            print('[web][error] code=${error.errorCode} '
-                                    'type=${error.errorType} '
-                                    'desc=${error.description} ');
+                            // print('[web][error] code=${error.errorCode} '
+                            //         'type=${error.errorType} '
+                            //         'desc=${error.description} ');
                           _playNext();
                       },
                     ),
@@ -470,7 +494,7 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
                 ..loadRequest(Uri.parse(url));
                 if (mounted) setState(() {});
         } catch (e) {
-            print('[web][exception] $e');
+            // print('[web][exception] $e');
             await _playNext();
         }
     }
@@ -484,7 +508,7 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
     }
 
     Future<void> _playNext() async {
-        print('[player] next from index=$_currentIndex type=$_currentFileType');
+        // print('[player] next from index=$_currentIndex type=$_currentFileType');
         if (widget.mediaList.isEmpty) return;
 
         //preload media tiếp theo trước khi cleanup
@@ -612,7 +636,7 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
         
         return Center(
             child: Image.file(
-                File(media.filePath),
+                File(media.filePath!),
                 fit: BoxFit.contain,
             ),
         );

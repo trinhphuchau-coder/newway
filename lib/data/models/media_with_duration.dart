@@ -1,15 +1,17 @@
 class MediaWithDuration {
-    final String filePath;
+    final String? filePath;
     final Duration? duration;
     final String? originalUrl;
     final String? webUrl;
-    final Duration? startOffset;
+    final Duration? startOffset; //giữ lại để backward compatible
+    final int? startAtNumber; 
 
     MediaWithDuration({
-        required this.filePath,
+        this.filePath,
         this.duration,
         this.originalUrl,
         this.webUrl,
         this.startOffset,
+        this.startAtNumber,
     });
 }

@@ -73,7 +73,7 @@ class _RegisterPageState extends State<RegisterPage> {
             //lấy thông tin thiết bị
             final meta = await DeviceInfoHelper.fetchDeviceMeta();
 
-            //gọi api để check code (hiện tại đang trả mock từ registerservice)
+            //gọi api để check code
             final service = RegisterService(endpoint: '${ApiConstant.baseUrl}${ApiConstant.register}');
             final registerResponse = await service.register(
                 code: inputValue,
