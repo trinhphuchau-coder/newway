@@ -51,6 +51,8 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
         super.initState();
         if (widget.mediaList.isNotEmpty) {
             _loadCurrentFile();
+            //preload media tiếp theo ngay sau khi load xong media hiện tại
+            _preloadNextMedia();
         }
     }
 
@@ -258,6 +260,85 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
                 break;
         }
         _isSwitching = false;
+        //preload media tiếp theo sau khi load xong
+        _preloadNextMedia();
+    }
+    
+    //swap preloaded controller thành curent controller
+    void _swapPreloadToCurrent() {
+        if (_preloadedIndex != _currentIndex) return;
+
+        switch (_preloadedFileType) {
+            case FileMediaType.video:
+                if (_preloadedVideoController != null) {
+                    _videoController = _preloadedVideoController;
+                    _preloadedVideoController = null;
+                    _videoController!.addListener(_onVideoTick);
+                    _videoController!.play();
+                    if (mounted) setState(() {});
+                }
+                break;
+            case FileMediaType.audio:
+                if (_preloadedAudioPlayer != null) {
+                    _audioPlayer = _preloadedAudioPlayer;
+                    _preloadedAudioPlayer = null;
+
+                    final media = widget.mediaList[_currentIndex];
+                    if (media.duration != null && media.duration != Duration.zero) {
+                        if (media.startOffset != null && media.startOffset!.inSeconds > 0) {
+                            final remainingDuration = media.duration! - media.startOffset!;
+                            _audioRemaining = remainingDuration.inSeconds > 0
+                                ? remainingDuration
+                                : Duration.zero;
+                        } else {
+                            _audioRemaining = media.duration!;
+                        }
+
+                        _isAudioLoading = false;
+                        if (mounted) setState(() {});
+
+                        _audioPlayer!.play();
+
+                        //bắt đầu timer
+                        _audioTimer?.cancel();
+                        _audioTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+                            if (mounted) {
+                                setState(() {
+                                    if (_audioRemaining.inSeconds > 0) {
+                                        _audioRemaining = Duration(seconds: _audioRemaining.inSeconds - 1);
+                                    } else {
+                                        timer.cancel();
+                                        _playNext();
+                                    }
+                                });
+                            }
+                        });
+
+                        _audioPlayer!.playerStateStream.listen((state) {
+                            if (state.processingState == ProcessingState.completed) {
+                                _playNext();
+                            }
+                        });
+                    }
+                }
+                break;
+            case FileMediaType.image:
+                if (_preloadedImage != null) {
+                    //image đã được preload, chỉ cần set state
+                    if (mounted) setState(() {});
+
+                    final media = widget.mediaList[_currentIndex];
+                    _imageTimer?.cancel();
+                    _imageTimer = Timer(Duration(seconds: media.duration!.inSeconds), () {
+                        _playNext();
+                    });
+                }
+                break;
+            default:
+                break;
+        }
+        _preloadedIndex = -1;
+        _preloadedFileType = null;
     }
 
     
@@ -288,9 +369,8 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
     }
 
     Future<void> _playImage(int duration) async {
-        //hiển thị ảnh trong 5 giây
         if (mounted) setState(() {});
-
+        
         _imageTimer?.cancel();
         _imageTimer = Timer(Duration(seconds: duration), () {
             _playNext();
@@ -439,8 +519,15 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
     Future<void> _playNext() async {
         // print('[player] next from index=$_currentIndex type=$_currentFileType');
         if (widget.mediaList.isEmpty) return;
+
+        //preload media tiếp theo trước khi cleanup
+        final nextIndex = (_currentIndex + 1) % widget.mediaList.length;
+        if (nextIndex != _preloadedIndex) {
+            _preloadNextMedia();
+        } 
+
         await _cleanup(); //đảm bảo cleanup xong trước
-        _currentIndex = (_currentIndex + 1) % widget.mediaList.length;
+        _currentIndex = nextIndex;
         await _loadCurrentFile();
     }
 
@@ -484,6 +571,7 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
     @override
     void dispose() {
         _cleanup();
+        _cleanupPreload();
         super.dispose();
     }
 
@@ -540,6 +628,18 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
         if (_currentIndex >= widget.mediaList.length) {
             return const Center(
                 child: CircularProgressIndicator(color: Colors.white),
+            );
+        }
+
+        final media = widget.mediaList[_currentIndex];
+
+        //sử dụng preloaded image nếu có
+        if (_preloadedImage != null && _preloadedIndex == _currentIndex) {
+            return Center(
+                child: Image(
+                    image: _preloadedImage!,
+                    fit: BoxFit.contain,
+                ),
             );
         }
         
