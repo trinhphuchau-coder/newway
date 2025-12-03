@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../../../core/utils/file_type_helper.dart';
 import '../../../data/models/media_with_duration.dart';
+// import '../../../data/services/webview_preload_service.dart';
 
 class PlaylistPlayerPage extends StatefulWidget {
     final List<MediaWithDuration> mediaList;
@@ -22,7 +24,6 @@ class PlaylistPlayerPage extends StatefulWidget {
 class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
     VideoPlayerController? _videoController;
     AudioPlayer? _audioPlayer;
-    WebViewController? _webViewController;
     int _currentIndex = 0;
     FileMediaType? _currentFileType;
     Timer? _imageTimer;
@@ -39,6 +40,11 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
     FileMediaType? _preloadedFileType;
     int _preloadedIndex = -1;
     ImageProvider? _preloadedImage;
+
+    //preload url
+    InAppWebViewController? _preloadedWebViewController;
+    InAppWebViewController? _webViewController;
+    String? _preloadedWebUrl;
 
     @override
     void initState() {
@@ -139,6 +145,10 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
                     break;
                 case FileMediaType.url:
                     //webview Không thể preload, sẽ load khi cần
+                    if (nextMedia.webUrl != null) {
+                        //tạo widget ẩn để preload
+                        _preloadWebViewUrl(nextMedia.webUrl!);
+                    }
                     break;
                 default:
                     break;
@@ -147,6 +157,17 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
             // print('⚠️ [Preload] Lỗi khi preload media $nextIndex: $e');
             _preloadedIndex = -1;
         }
+    }
+
+    void _preloadWebViewUrl(String url) {
+        if (_preloadedWebUrl == url && _preloadedWebViewController != null) {
+            return; //đã preload rồi
+        }
+
+        //cleanup preload cũ
+        _preloadedWebViewController?.dispose();
+        _preloadedWebUrl = url;
+        //controller sẽ được tạo trong widget tree (ẩn)
     }
 
     Future<void> _cleanupPreload() async {
@@ -456,43 +477,31 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
 
     Future<void> _playWeb(String url, int duration) async {
         try {
-            // print('[web] start load: $url');  // trước khi tạo controller
-            //tạo webviewcontroller với các thiết lập ẩn thanh url
-            _webViewController = WebViewController()
-                ..setJavaScriptMode(JavaScriptMode.unrestricted)
-                ..setNavigationDelegate(
-                    NavigationDelegate(
-                      onPageStarted: (String url) {
-                        // print('[web] onPageStarted: $url');
-                          if (mounted) {
-                              setState(() {
-                                  _isWebViewLoading = true;
-                              });
-                          }
-                      },
-                      onPageFinished: (String url) {
-                        // print('[web] onPageFinished: $url');
-                          if (mounted) {
-                              setState(() {
-                                  _isWebViewLoading = false;
-                              });
-                          }
-                          //tự động chuyển trang sau một khoảng thời gian
-                          _webTimer?.cancel();
-                          _webTimer = Timer(Duration(seconds: duration), () {
-                              _playNext();
-                          });
-                      },
-                      onWebResourceError: (WebResourceError error) {
-                            // print('[web][error] code=${error.errorCode} '
-                            //         'type=${error.errorType} '
-                            //         'desc=${error.description} ');
-                          _playNext();
-                      },
-                    ),
-                  )
-                ..loadRequest(Uri.parse(url));
-                if (mounted) setState(() {});
+            //kiểm tra xem có controller đã preload không
+            if (_preloadedWebUrl == url && _preloadedWebViewController != null) {
+                _webViewController = _preloadedWebViewController;
+                _preloadedWebViewController = null; //lấy ra để dùng
+                _preloadedWebUrl = null;
+
+                //controller đã được load sẵn, chỉ cần hiển thị
+                if (mounted) setState(() {
+                    _isWebViewLoading = false;
+                });
+
+                _webTimer?.cancel();
+                _webTimer = Timer(Duration(seconds: duration), () {
+                    _playNext();
+                });
+            } else {
+                //tạo controller mới thông qua widget (sẽ được tạo trong _buildWebView)
+                //chỉ cần set URL và state, widget sẽ tự tạo controller
+                _webViewController = null; //reset để widget tạo mới
+                if (mounted) setState(() {
+                    _isWebViewLoading = true;
+                });
+            }
+
+            if (mounted) setState(() {});
         } catch (e) {
             // print('[web][exception] $e');
             await _playNext();
@@ -680,22 +689,49 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
     }
 
     Widget _buildWebView() {
-        if (_webViewController == null) {
-            return const Center(
-                child: SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: CircularProgressIndicator(color: Colors.white),
-                ),
-            );
-        }
+        final media = widget.mediaList[_currentIndex];
+        final url = media.webUrl ?? media.filePath!;
 
         return Stack(
             children: [
-                //webview hiển thị toàn màn hình, không có thanh url
-                WebViewWidget(controller: _webViewController!),
+                // Sử dụng InAppWebView thay vì WebViewWidget
+                InAppWebView(
+                    initialUrlRequest: URLRequest(url: WebUri(url)),
+                    initialSettings: InAppWebViewSettings(
+                        javaScriptEnabled: true,
+                        cacheEnabled: true,
+                    ),
+                    onWebViewCreated: (controller) {
+                        // Lưu controller khi được tạo
+                        _webViewController = controller;
+                        if (mounted) setState(() {});
+                    },
+                    onLoadStart: (controller, url) {
+                        if (mounted) {
+                            setState(() {
+                                _isWebViewLoading = true;
+                            });
+                        }
+                    },
+                    onLoadStop: (controller, url) {
+                        if (mounted) {
+                            setState(() {
+                                _isWebViewLoading = false;
+                            });
+                        }
+                        // Tự động chuyển trang sau một khoảng thời gian
+                        _webTimer?.cancel();
+                        _webTimer = Timer(Duration(seconds: media.duration?.inSeconds ?? 10), () {
+                            _playNext();
+                        });
+                    },
+                    onReceivedError: (controller, request, error) {
+                        // Xử lý lỗi
+                        _playNext();
+                    },
+                ),
 
-                //loading indicator khi đang tải
+                // Loading indicator khi đang tải
                 if (_isWebViewLoading)
                     const Center(
                         child: SizedBox(
