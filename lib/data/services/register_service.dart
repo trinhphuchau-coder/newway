@@ -31,10 +31,6 @@ class RegisterService {
                 headers: {'Content-Type': 'application/json'},
                 body: jsonEncode(body),
             );
-
-            //debug
-            print('register api response status: ${response.statusCode}');
-            print('register api response body: ${response.body}');
         
             if (response.statusCode >= 200 && response.statusCode < 300) {
                 final jsonData = jsonDecode(response.body) as Map<String, dynamic>;
