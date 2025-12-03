@@ -34,8 +34,6 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
     bool _isAudioLoading = true;
     bool _isSwitching = false;
 
-<<<<<<< HEAD
-=======
     //preload controllers cho media tiếp theo
     VideoPlayerController? _preloadedVideoController;
     AudioPlayer? _preloadedAudioPlayer;
@@ -48,7 +46,6 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
     InAppWebViewController? _webViewController;
     String? _preloadedWebUrl;
 
->>>>>>> develop
     @override
     void initState() {
         super.initState();
@@ -57,11 +54,6 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
         }
     }
 
-<<<<<<< HEAD
-    Future<void> _loadCurrentFile() async {
-        if (_isSwitching) return; //tránh gọi đồng thời
-        _isSwitching = true;
-=======
     //thêm helper method để tính offset động
     Duration? _calculateDynamicOffset(MediaWithDuration media) {
         if (media.startAtNumber == null) {
@@ -217,7 +209,6 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
             _preloadedFileType = null;
         }
 
->>>>>>> develop
         //dọn dẹp controller cũ
         await _cleanup();
 
@@ -275,8 +266,6 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
         try {
             _videoController = VideoPlayerController.file(file);
             await _videoController!.initialize();
-<<<<<<< HEAD
-=======
             
             //tính offset ngay trước khi seek (sau khi initialize)
             final media = widget.mediaList[_currentIndex];
@@ -290,7 +279,6 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
                 await _videoController!.seekTo(seekPosition);
             }
             
->>>>>>> develop
             _videoController!.addListener(_onVideoTick);
             await _videoController!.play();
             if (mounted) setState(() {});
@@ -318,9 +306,6 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
             
             // Nếu có duration từ API, dùng luôn
             if (apiDuration != null && apiDuration != Duration.zero) {
-<<<<<<< HEAD
-                _audioRemaining = apiDuration;
-=======
                 final media = widget.mediaList[_currentIndex];
                 
                 //tính offset ngay trước khi seek (sau khi initialize)
@@ -341,24 +326,16 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
                     _audioRemaining = apiDuration;
                 }
                 // _audioRemaining = apiDuration;
->>>>>>> develop
                 _isAudioLoading = false;
                 
                 if (mounted) setState(() {});
 
-<<<<<<< HEAD
-                print('[playlist]: audio duration từ API: $_audioRemaining');
-
-                //set file path và phát (không cần đợi duration)
-                await _audioPlayer!.setFilePath(file.path);
-=======
                 //set file path và seek đến vị trí offset
                 await _audioPlayer!.setFilePath(file.path);
                 if (dynamicOffset != null && dynamicOffset.inSeconds > 0) {
                     await _audioPlayer!.seek(dynamicOffset);
                 }
 
->>>>>>> develop
                 _audioPlayer!.play();
             } else {
                 _isAudioLoading = false;
@@ -568,11 +545,7 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
         
         return Center(
             child: Image.file(
-<<<<<<< HEAD
-                File(widget.mediaList[_currentIndex].filePath),
-=======
                 File(media.filePath!),
->>>>>>> develop
                 fit: BoxFit.contain,
             ),
         );
