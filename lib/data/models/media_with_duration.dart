@@ -5,6 +5,7 @@ class MediaWithDuration {
     final String? webUrl;
     final Duration? startOffset; //giữ lại để backward compatible
     final int? startAtNumber; 
+    final int? finishAtNumber;
 
     MediaWithDuration({
         this.filePath,
@@ -13,5 +14,7 @@ class MediaWithDuration {
         this.webUrl,
         this.startOffset,
         this.startAtNumber,
+        this.finishAtNumber
     });
+
 }

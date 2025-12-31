@@ -144,77 +144,24 @@ class DownLoadService {
         cacheMap[fixedUrl] = localPath;
       }
 
-      // Step 2: tìm media đang phát theo thời gian hiện tại và tính offset
-      // final playlist = <MediaWithDuration>[];
-      final now = DateTime.now();
-      final currentTimeInSeconds = now.hour * 3600 + now.minute * 60 + now.second;
-
-      ScheduleItemModel? currentPlayingItem;
-      int currentIndex = -1;
-
-      //tìm phần tử đang phát
-      for (int i = 0; i < scheduleItems.length; i++) {
-        final item = scheduleItems[i];
-        if (item.startAtNumber <= currentTimeInSeconds &&
-        currentTimeInSeconds < item.finishAtNumber) {
-          currentPlayingItem = item;
-          currentIndex = i;
-          break;
-        }
-      }
-
-      //step 3: build playlist following schedule order
+      //step 2: build playlist following schedule order
       final playlist = <MediaWithDuration>[];
-
-      //nếu tìm thấy media đang phát, đưa nó lên đầu playlist với startOffset
-      if (currentPlayingItem != null) {
-        final duration = currentPlayingItem.duration != null
-          ? Duration(milliseconds: (currentPlayingItem.duration! * 1000).round()) : null;
-          
-        //case webview
-        if (currentPlayingItem.url.trim().isNotEmpty) {
-          // final webUrl = _replaceLocalhost(currentPlayingItem.url);
-          playlist.add(
-            MediaWithDuration(
-              filePath: currentPlayingItem.url,
-              originalUrl: currentPlayingItem.url,
-              webUrl: currentPlayingItem.url,
-              duration: duration,
-              startAtNumber: currentPlayingItem.startAtNumber, //lưu startAtNumber thay vì startOffset
-            ),
-          );
-        } else if (currentPlayingItem.path != null && currentPlayingItem.path!.trim().isNotEmpty) {
-          final fixedPath = _replaceLocalhost(currentPlayingItem.path!);
-          final localPath = cacheMap[fixedPath] ?? fixedPath;
-
-          playlist.add(
-            MediaWithDuration(
-              filePath: localPath,
-              originalUrl: fixedPath,
-              duration: duration,
-              startAtNumber: currentPlayingItem.startAtNumber,
-            ),
-          );
-        }
-      }
-
-      //thêm các media còn lại theo thứ tự schedule
-      final itemsToProcess = scheduleItems.skip(currentIndex + 1);
-      for (final item in itemsToProcess) {
+      //thêm tất cả media vào playlist
+      for (final item in scheduleItems) {
 
         final duration = item.duration != null
           ? Duration(milliseconds: (item.duration! * 1000).round())
           : null;
 
         if (item.url.trim().isNotEmpty) {
-          // final webUrl = _replaceLocalhost(item.url);
           playlist.add(
             MediaWithDuration(
               filePath: item.url,
               originalUrl: item.url,
               webUrl: item.url,
               duration: duration,
-              //không có offset cho các media khác
+              startAtNumber: item.startAtNumber,
+              finishAtNumber: item.finishAtNumber
             ),
           );
           continue;
@@ -229,7 +176,8 @@ class DownLoadService {
               filePath: localPath,
               originalUrl: fixedPath,
               duration: duration,
-              //không có offset cho các media khác
+              startAtNumber: item.startAtNumber,
+              finishAtNumber: item.finishAtNumber
             ),
           );
         }

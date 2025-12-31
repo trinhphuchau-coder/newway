@@ -45,11 +45,37 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
     InAppWebViewController? _preloadedWebViewController;
     InAppWebViewController? _webViewController;
     String? _preloadedWebUrl;
+    String? _preloadedWebCurrentUrl;
+    bool _showPreloadedWeb = false;
+
+    //hàm tìm index của media đang được phát hiện tại
+    int _findCurrentMediaIndex() {
+        if (widget.mediaList.isEmpty) return 0;
+
+        final now = DateTime.now();
+        final currentTimeInSeconds = now.hour * 3600 + now.minute * 60 + now.second;
+
+        //tìm media đang phát (startAtNumber < curentTimeInSeconds < finishAtNumber)
+        int index = 0;
+
+        for (int i = 0; i < widget.mediaList.length; i++) {
+            final media = widget.mediaList[i];
+            if (media.startAtNumber != null) {
+                if (media.startAtNumber! < currentTimeInSeconds && currentTimeInSeconds < media.finishAtNumber!) {
+                    index = i;
+                }
+            }
+        }
+
+        return index;
+    }
 
     @override
     void initState() {
         super.initState();
         if (widget.mediaList.isNotEmpty) {
+            //tìm index của media đang phát hiện tại
+            _currentIndex = _findCurrentMediaIndex();
             _loadCurrentFile();
             //preload media tiếp theo ngay sau khi load xong media hiện tại
             _preloadNextMedia();
@@ -87,9 +113,8 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
             webUrl: nextMedia.webUrl,
         );
 
-        //nếu là url -> bỏ qua
-        if (nextFileType == FileMediaType.url ||
-            nextFileType == FileMediaType.unknown) {
+        //nếu là unknow -> bỏ qua
+        if (nextFileType == FileMediaType.unknown) {
                 _preloadedIndex = -1;
                 _preloadedFileType = null;
                 return;
@@ -101,9 +126,11 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
         _preloadedIndex = nextIndex;
         _preloadedFileType = nextFileType;
 
+        print('[debug_preload] : nextmedia type: ${nextFileType}');
         try {
             switch (nextFileType) {
                 case FileMediaType.video:
+                    print('[debug_preload] : vào được case filemediatype.video');
                     final file = File(nextMedia.filePath!);
                     if (file.existsSync()) {
                         _preloadedVideoController = VideoPlayerController.file(file);
@@ -112,7 +139,7 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
                         final dynamicOffset = _calculateDynamicOffset(nextMedia);
                         if (dynamicOffset != null && dynamicOffset.inSeconds > 0) {
                             final maxPosition = _preloadedVideoController!.value.duration; //đoạn này nên lấy duration từ nextmedia thay vì controller
-                            final seekPosition = nextMedia.startOffset! < maxPosition
+                            final seekPosition = dynamicOffset < maxPosition
                                 ? dynamicOffset
                                 : maxPosition;
                             await _preloadedVideoController!.seekTo(seekPosition);
@@ -121,6 +148,7 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
                     }
                     break;
                 case FileMediaType.audio:
+                    print('[debug_preload] : vào được case filemediatype.audio');
                     final file = File(nextMedia.filePath!);
                     if (file.existsSync()) {
                         _preloadedAudioPlayer = AudioPlayer();
@@ -134,6 +162,7 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
                     }
                     break;
                 case FileMediaType.image:
+                    print('[debug_preload] : vào được case filemediatype.image');
                     final file = File(nextMedia.filePath!);
                     if (file.existsSync()) {
                         _preloadedImage = FileImage(file);
@@ -144,9 +173,9 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
                     }
                     break;
                 case FileMediaType.url:
-                    //webview Không thể preload, sẽ load khi cần
                     if (nextMedia.webUrl != null) {
                         //tạo widget ẩn để preload
+                        print('[debug_preload] : vào được case filemediatype.url');
                         _preloadWebViewUrl(nextMedia.webUrl!);
                     }
                     break;
@@ -160,14 +189,14 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
     }
 
     void _preloadWebViewUrl(String url) {
-        if (_preloadedWebUrl == url && _preloadedWebViewController != null) {
-            return; //đã preload rồi
-        }
-
-        //cleanup preload cũ
-        _preloadedWebViewController?.dispose();
+        
+        if (_preloadedWebUrl == url) return;
+        //khoong dispose controller ngay đây - dọn sạch cũ trong _cleanupPreload()
         _preloadedWebUrl = url;
-        //controller sẽ được tạo trong widget tree (ẩn)
+        _preloadedWebCurrentUrl = null;
+        _showPreloadedWeb = false;
+        if (mounted) setState(() {});
+        
     }
 
     Future<void> _cleanupPreload() async {
@@ -177,8 +206,15 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
         await _preloadedAudioPlayer?.dispose();
         _preloadedAudioPlayer = null;
 
-        _preloadedImage = null;
+               _preloadedImage = null;
         _preloadedFileType = null;
+
+        // dispose preloaded webview controller and reset
+        _preloadedWebViewController?.dispose();
+        _preloadedWebViewController = null;
+        _preloadedWebUrl = null;
+        _preloadedWebCurrentUrl = null;
+        _showPreloadedWeb = false;
     }
 
     Future<void> _loadCurrentFile() async {
@@ -240,7 +276,7 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
             setState(() {});
         }
 
-        // print('[filetype]: $_currentFileType');
+        print('[filetype]: $_currentFileType');
 
         switch (_currentFileType) {
             case FileMediaType.video:
@@ -285,11 +321,18 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
 
                     final media = widget.mediaList[_currentIndex];
                     if (media.duration != null && media.duration != Duration.zero) {
-                        if (media.startOffset != null && media.startOffset!.inSeconds > 0) {
-                            final remainingDuration = media.duration! - media.startOffset!;
-                            _audioRemaining = remainingDuration.inSeconds > 0
-                                ? remainingDuration
-                                : Duration.zero;
+                        final dynamicOffset = _calculateDynamicOffset(media);
+                        if (dynamicOffset != null && dynamicOffset.inSeconds > 0) {
+                            //tính thời gian còn lại sau khi offset
+                            final remainingDuration = media.duration! - dynamicOffset;
+                            if (remainingDuration.inSeconds > 0) {
+                                _audioRemaining = remainingDuration;
+                            } else {
+                                //nếu đã hết thời gian, chuyển sang media tiếp theo
+                                _audioRemaining = Duration.zero;
+                                _playNext();
+                                return;
+                            }
                         } else {
                             _audioRemaining = media.duration!;
                         }
@@ -370,9 +413,24 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
 
     Future<void> _playImage(int duration) async {
         if (mounted) setState(() {});
+
+        final media = widget.mediaList[_currentIndex];
+        //tính offset động dựa trên thời gian hiện tại
+        final dynamicOffset = _calculateDynamicOffset(media);
+
+        int remainingSeconds = duration;
+        if (dynamicOffset != null && dynamicOffset.inSeconds > 0) {
+            //tính thời gian còn lại sau khi offset
+            remainingSeconds = duration - dynamicOffset.inSeconds;
+            if (remainingSeconds <= 0) {
+                //nếu đã hết thời gian, chuyển sang media tiếp theo
+                await _playNext();
+                return;
+            }
+        }
         
         _imageTimer?.cancel();
-        _imageTimer = Timer(Duration(seconds: duration), () {
+        _imageTimer = Timer(Duration(seconds: remainingSeconds), () {
             _playNext();
         });
     }
@@ -390,7 +448,6 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
                 
                 //tính offset ngay trước khi seek (sau khi initialize)
                 final dynamicOffset = _calculateDynamicOffset(media);
-
                 if (dynamicOffset != null && dynamicOffset.inSeconds > 0) {
                     //tính lại duration còn lại sau khi seek
                     final remainingDuration = apiDuration - dynamicOffset;
@@ -477,29 +534,39 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
 
     Future<void> _playWeb(String url, int duration) async {
         try {
-            //kiểm tra xem có controller đã preload không
-            if (_preloadedWebUrl == url && _preloadedWebViewController != null) {
+            final media = widget.mediaList[_currentIndex];
+            //tính offset động dựa trên thời gian hiện tại
+            final dynamicOffset = _calculateDynamicOffset(media);
+
+            // nếu preloaded web đã load cùng URL => show trực tiếp (không tạo WebView mới)
+            if (_preloadedWebCurrentUrl == url && _preloadedWebViewController != null) {
+                _showPreloadedWeb = true;
                 _webViewController = _preloadedWebViewController;
-                _preloadedWebViewController = null; //lấy ra để dùng
-                _preloadedWebUrl = null;
-
-                //controller đã được load sẵn, chỉ cần hiển thị
-                if (mounted) setState(() {
-                    _isWebViewLoading = false;
-                });
-
-                _webTimer?.cancel();
-                _webTimer = Timer(Duration(seconds: duration), () {
-                    _playNext();
-                });
-            } else {
-                //tạo controller mới thông qua widget (sẽ được tạo trong _buildWebView)
-                //chỉ cần set URL và state, widget sẽ tự tạo controller
-                _webViewController = null; //reset để widget tạo mới
-                if (mounted) setState(() {
-                    _isWebViewLoading = true;
-                });
+                // preloaded controller sẽ giữ nguyên; không dispose ở đây
+                if (mounted) {
+                    setState(() {
+                        _isWebViewLoading = false;
+                    });
+                }
+                // bắt timer cho remainingSeconds phía dưới như bình thường
             }
+
+            int remainingSeconds = duration;
+
+// Nếu chưa bật _showPreloadedWeb ở trên (chưa preload sẵn), thì widget sẽ tạo WebView mới
+            if (!_showPreloadedWeb) {
+                _webViewController = null;
+                if (mounted) {
+                    setState(() {
+                        _isWebViewLoading = true;
+                    });
+                }
+            }
+
+            _webTimer?.cancel();
+            _webTimer = Timer(Duration(seconds: remainingSeconds), () {
+                _playNext();
+            });
 
             if (mounted) setState(() {});
         } catch (e) {
@@ -577,9 +644,52 @@ class _PlaylistPlayerPageState extends State<PlaylistPlayerPage> {
 
     @override
     Widget build(BuildContext context) {
-        return Scaffold(
+        // return Scaffold(
+        //     backgroundColor: Colors.black,
+        //     body: _buildContent(),
+        // );
+                return Scaffold(
             backgroundColor: Colors.black,
-            body: _buildContent(),
+            // render main content + một InAppWebView ẩn dùng để preload
+            body: Stack(
+                children: [
+                    _buildContent(),
+                    // preloader webview (offstage) — sẽ được tạo khi _preloadedWebUrl != null
+                    if (_preloadedWebUrl != null || _preloadedWebViewController != null)
+                        Positioned.fill(
+                            child: Offstage(
+                                offstage: !_showPreloadedWeb,
+                                child: InAppWebView(
+                                    initialUrlRequest: _preloadedWebUrl != null
+                                        ? URLRequest(url: WebUri(_preloadedWebUrl!))
+                                        : null,
+                                    initialSettings: InAppWebViewSettings(
+                                        javaScriptEnabled: true,
+                                        cacheEnabled: true,
+                                    ),
+                                    onWebViewCreated: (controller) {
+                                        // lưu controller preload
+                                        _preloadedWebViewController = controller;
+                                        _preloadedWebCurrentUrl = _preloadedWebUrl;
+                                        if (mounted) setState(() {});
+                                    },
+                                    onLoadStart: (controller, url) {
+                                        _preloadedWebCurrentUrl = url?.toString();
+                                    },
+                                    onLoadStop: (controller, url) {
+                                        // đánh dấu preload đã load xong
+                                        _preloadedWebCurrentUrl = url?.toString();
+                                        if (mounted) setState(() {});
+                                    },
+                                    onReceivedError: (controller, request, error) {
+                                        // lỗi preload => dọn
+                                        _preloadedWebCurrentUrl = null;
+                                    },
+                                ),
+                            ),
+                        ),
+                ],
+            ),
         );
     }
 
